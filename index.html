@@ -1,0 +1,669 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Transcript editor</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root {
+  --bg: #fbfaf7; --panel: #f2f0ea; --ink: #1d1c1a; --mute: #6c6860; --line: #dcd8ce;
+  --wave: #4a5a6a; --wave-rms: #2c3a48; --silence: rgba(120,160,200,.16);
+  --cut: #c0392b; --cut-bg: rgba(192,57,43,.18); --note: #b8860b; --note-bg: rgba(230,180,40,.28);
+  --sel: rgba(40,110,220,.22); --sel-line: #286edc; --play: #d0302a;
+  --s0: #2a6f97; --s1: #8a4f9e; --s2: #a0522d; --s3: #2e7d7a; --s4: #7a6a1f; --fx: #3d8b5a; --btn: #fff; --cur: rgba(40,110,220,.16);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #17181a; --panel: #202226; --ink: #e6e3dc; --mute: #9a968d; --line: #34373c;
+    --wave: #8fa3b8; --wave-rms: #c7d5e3; --silence: rgba(120,170,230,.10);
+    --cut: #ff6b5b; --cut-bg: rgba(255,107,91,.20); --note: #f0c050; --note-bg: rgba(240,192,80,.22);
+    --sel: rgba(90,150,255,.28); --sel-line: #6ea0ff; --play: #ff5a4f;
+    --s0: #6fb3dc; --s1: #c79ad6; --s2: #e39b72; --s3: #6cc5c0; --s4: #d4c26a; --fx: #7cc796; --btn: #2a2d32; --cur: rgba(90,150,255,.22);
+  }
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { background: var(--bg); color: var(--ink); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+  display: grid; grid-template-rows: auto auto auto 1fr; overflow: hidden; }
+header { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; padding: 8px 14px;
+  border-bottom: 1px solid var(--line); background: var(--panel); }
+header h1 { font-size: 16px; margin: 0 6px 0 0; font-weight: 600; }
+button { font: inherit; font-size: 13px; color: var(--ink); background: var(--btn); border: 1px solid var(--line);
+  border-radius: 6px; padding: 4px 10px; cursor: pointer; }
+button:hover { border-color: var(--mute); }
+button.primary { background: var(--sel-line); border-color: var(--sel-line); color: #fff; }
+button:disabled { opacity: .45; cursor: default; }
+.time { font-variant-numeric: tabular-nums; font-size: 14px; min-width: 15ch; }
+.small { font-size: 12px; color: var(--mute); }
+label.small { display: inline-flex; gap: 5px; align-items: center; }
+input[type=range] { width: 90px; }
+#status { margin-left: auto; }
+#overview { height: 34px; display: block; width: 100%; cursor: pointer; border-bottom: 1px solid var(--line); }
+#zoomwrap { position: relative; border-bottom: 1px solid var(--line); }
+#zoom { height: 170px; display: block; width: 100%; cursor: crosshair; }
+#seltools { position: absolute; top: 6px; right: 10px; display: none; gap: 6px; align-items: center;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 4px 6px; }
+#seltools.on { display: flex; }
+#zoom.edge { cursor: ew-resize; }
+main { display: grid; grid-template-columns: 1fr 340px; min-height: 0; }
+#transcript { overflow-y: auto; padding: 18px 28px 40vh; font-size: 17px; line-height: 1.75; }
+#transcript .para { margin: 0 0 14px; max-width: 46em; }
+.para .who { font-size: 12px; font-weight: 600; letter-spacing: .03em; text-transform: uppercase; margin-right: 8px; cursor: pointer; }
+.para .ts { font-size: 11px; color: var(--mute); font-variant-numeric: tabular-nums; margin-right: 8px; cursor: pointer; }
+.para.s0 .who { color: var(--s0); } .para.s1 .who { color: var(--s1); } .para.s2 .who { color: var(--s2); } .para.s3 .who { color: var(--s3); } .para.s4 .who { color: var(--s4); }
+.para.fx, .para.fx .who { font-style: italic; color: var(--fx); }
+.w { cursor: pointer; border-radius: 3px; }
+.w:hover { background: var(--cur); }
+.w.now { background: var(--cur); box-shadow: 0 0 0 1px var(--sel-line) inset; }
+.w.cut, .pz.cut { text-decoration: line-through; text-decoration-color: var(--cut); color: var(--mute); background: var(--cut-bg); }
+.w.noted { background: var(--note-bg); }
+.w.cut.noted { background: linear-gradient(var(--note-bg), var(--note-bg)), var(--cut-bg); }
+.pz { display: inline-block; font-size: 11px; line-height: 1; padding: 3px 5px; margin: 0 2px; border-radius: 9px;
+  border: 1px dashed var(--mute); color: var(--mute); cursor: pointer; vertical-align: 2px; user-select: none; }
+.pz:hover { border-style: solid; color: var(--ink); }
+.nmark { display: inline-block; font-size: 11px; line-height: 1; padding: 2px 5px; border-radius: 4px; background: var(--note);
+  color: #000; margin: 0 3px; vertical-align: 2px; cursor: pointer; user-select: none; }
+aside { border-left: 1px solid var(--line); background: var(--panel); display: flex; flex-direction: column; min-height: 0; }
+aside .head { padding: 10px 12px; border-bottom: 1px solid var(--line); }
+aside .head .stats { font-size: 13px; }
+#edits { overflow-y: auto; padding: 8px; flex: 1; }
+.ed { border: 1px solid var(--line); border-left: 4px solid var(--cut); background: var(--bg); border-radius: 6px;
+  padding: 6px 8px; margin-bottom: 8px; font-size: 13px; }
+.ed.note { border-left-color: var(--note); }
+.ed.active { outline: 2px solid var(--sel-line); }
+.ed .row { display: flex; gap: 6px; align-items: center; }
+.ed .kind { font-weight: 700; font-size: 11px; letter-spacing: .05em; }
+.ed.cutk .kind { color: var(--cut); } .ed.note .kind { color: var(--note); }
+.ed .t { font-variant-numeric: tabular-nums; color: var(--mute); cursor: pointer; }
+.ed .sp { flex: 1; }
+.ed button { padding: 1px 7px; font-size: 12px; }
+.ed .q { color: var(--mute); margin-top: 3px; max-height: 4.5em; overflow: hidden; }
+.ed textarea { width: 100%; margin-top: 5px; font: inherit; font-size: 13px; color: var(--ink); background: var(--panel);
+  border: 1px solid var(--line); border-radius: 4px; padding: 4px 6px; resize: vertical; min-height: 3.2em; }
+#help { font-size: 12px; color: var(--mute); padding: 8px 12px; border-top: 1px solid var(--line); line-height: 1.6; }
+kbd { font: 11px ui-monospace, monospace; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 0 4px; background: var(--bg); }
+#loading { position: fixed; inset: 0; display: grid; place-items: center; background: var(--bg); font-size: 16px; z-index: 9; }
+</style>
+</head>
+<body>
+<div id="loading">Loading episode…</div>
+<header>
+  <h1 id="title">Transcript editor</h1>
+  <button id="play" class="primary" title="Space">▶ Play</button>
+  <span class="time" id="time">0:00.0 / 0:00</span>
+  <label class="small" title="While playing, jump over everything you have cut (P)"><input type="checkbox" id="skip" checked> Skip cuts</label>
+  <label class="small" title="Keep the transcript scrolled to the playhead"><input type="checkbox" id="follow" checked> Follow</label>
+  <label class="small" title="Show a pause marker in the transcript for gaps at least this long">Pauses ≥ <input type="range" id="pz" min="0.2" max="3" step="0.1" value="0.6"><span id="pzv">0.6 s</span></label>
+  <label class="small" title="Frames quieter than this are shaded as silence on the waveform">Silence <input type="range" id="sil" min="-60" max="-20" step="1" value="-42"><span id="silv">−42 dB</span></label>
+  <label class="small">Speed <select id="rate"><option>1</option><option>1.25</option><option>1.5</option><option>2</option></select></label>
+  <button id="undo" title="Ctrl+Z">Undo</button>
+  <button id="redo" title="Ctrl+Shift+Z">Redo</button>
+  <span id="status" class="small">—</span>
+</header>
+<canvas id="overview" title="Whole episode: click to jump"></canvas>
+<div id="zoomwrap">
+  <canvas id="zoom"></canvas>
+  <div id="seltools">
+    <span class="small" id="selinfo"></span>
+    <button id="bplay" title="Enter: play exactly the selection">▶ Selection</button>
+    <button id="bplaysel" title="A: play from 3 s before the selection, to hear it in context">▶ Around</button>
+    <button id="bcut" title="Delete / Backspace">✂ Cut</button>
+    <button id="bshort" title="S: shorten this pause to 0.3 s">Shorten pause</button>
+    <button id="bnote" title="N">✎ Note</button>
+    <button id="brestore" title="R: un-cut the selected stretch">Restore</button>
+  </div>
+</div>
+<main>
+  <div id="transcript"></div>
+  <aside>
+    <div class="head">
+      <div class="stats" id="stats"></div>
+      <div class="small">Saved automatically. When you're done, run <code>apply_edits.py</code>.</div>
+    </div>
+    <div id="edits"></div>
+    <div id="help">
+      Select words in the transcript, or drag on the waveform, then <kbd>Del</kbd> cut · <kbd>N</kbd> note · <kbd>R</kbd> restore ·
+      <kbd>S</kbd> shorten pause · <kbd>A</kbd> play around it. Click a word to jump there. <kbd>Space</kbd> play/pause ·
+      <kbd>←</kbd><kbd>→</kbd> 3 s · <kbd>P</kbd> skip cuts on/off · scroll the waveform to move, <kbd>Ctrl</kbd>+scroll to zoom.
+      A note with no selection goes at the playhead (use it for “put a sound effect here”).
+    </div>
+  </aside>
+</main>
+<audio id="audio" preload="auto" src="preview.wav"></audio>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const audio = $('audio');
+let META, W = [], PK, FPS = 200, DUR = 0, SPK = {};
+let edits = { cuts: [], notes: [] };
+let undoStack = [], redoStack = [];
+let sel = null;               // {a, b, w0, w1} seconds (+ word indices when from text)
+let activeId = null;
+let view = { t0: 0, span: 12 };  // zoom window
+let pauseMin = 0.6, silDb = -42;
+const CC = new Map();
+const css = n => { if (!CC.has(n)) CC.set(n, getComputedStyle(document.documentElement).getPropertyValue(n).trim()); return CC.get(n); };
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { CC.clear(); ovImg = null; });
+
+/* ---------- helpers ---------- */
+function fmt(t, dec = 1) {
+  t = Math.max(0, t); const h = Math.floor(t / 3600), m = Math.floor(t % 3600 / 60), s = t % 60;
+  const ss = s.toFixed(dec).padStart(dec ? 3 + dec : 2, '0');
+  return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + ss;
+}
+const uid = () => Math.random().toString(36).slice(2, 9);
+function wordAt(t) {   // last word starting at or before t
+  let lo = 0, hi = W.length - 1, r = -1;
+  while (lo <= hi) { const m = (lo + hi) >> 1; if (W[m].s <= t) { r = m; lo = m + 1; } else hi = m - 1; }
+  return r;
+}
+function inCut(t) { for (const c of edits.cuts) if (t >= c.a && t < c.b) return c; return null; }
+function cutTotal() { return edits.cuts.reduce((s, c) => s + (c.b - c.a), 0); }
+function dbToByte(db) { return Math.max(0, Math.min(255, (db + 60) / 60 * 255)); }
+
+/* ---------- loading ---------- */
+async function load() {
+  META = await (await fetch('meta.json')).json();
+  FPS = META.fps; DUR = META.duration; SPK = META.speakers || {};
+  $('title').textContent = META.title || 'Transcript editor';
+  document.title = (META.title || '') + ' · transcript editor';
+  const raw = await (await fetch('words.json')).json();
+  W = raw.map((w, i) => ({ s: w[0], e: Math.max(w[1], w[0] + 0.02), sp: w[2], t: w[3], i }));
+  PK = new Uint8Array(await (await fetch('peaks.bin')).arrayBuffer());
+  edits = await (await fetch('api/edits')).json();
+  edits.cuts = edits.cuts || []; edits.notes = edits.notes || [];
+  buildTranscript(); applyMarks(); renderEdits(); resize();
+  $('loading').remove();
+  requestAnimationFrame(tick);
+}
+
+/* ---------- transcript ---------- */
+function buildPhrases() {
+  // group each speaker's words into phrases (gap < 1.2 s), then order phrases by start time,
+  // so crosstalk shows as separate interjections instead of interleaved words
+  const by = {};
+  for (const w of W) (by[w.sp] = by[w.sp] || []).push(w);
+  const phrases = [];
+  for (const sp in by) {
+    let cur = null;
+    for (const w of by[sp]) {
+      if (!cur || w.s - cur.e > 1.2 || sp === 'X') { cur = { sp, s: w.s, e: w.e, words: [] }; phrases.push(cur); }
+      cur.words.push(w); cur.e = w.e;
+    }
+  }
+  phrases.sort((p, q) => p.s - q.s);
+  const paras = [];
+  for (const p of phrases) {
+    const last = paras[paras.length - 1];
+    if (last && last.sp === p.sp && p.s - last.e < 4) { last.words.push(...p.words); last.e = p.e; }
+    else paras.push({ sp: p.sp, s: p.s, e: p.e, words: [...p.words] });
+  }
+  return paras;
+}
+let PARAS = [];
+function buildTranscript() {
+  PARAS = buildPhrases();
+  // global speech coverage, to find real pauses (nobody talking)
+  const order = [...W].sort((a, b) => a.s - b.s); let reach = 0;
+  const gapBefore = new Map();
+  for (const w of order) { if (w.s - reach >= 0.2 && reach > 0) gapBefore.set(w.i, [reach, w.s]); reach = Math.max(reach, w.e); }
+  const box = $('transcript'); box.innerHTML = '';
+  const frag = document.createDocumentFragment();
+  PARAS.forEach((p, k) => {
+    const d = document.createElement('p'); d.className = 'para ' + spkClass(p.sp); d.dataset.k = k;
+    const who = document.createElement('span'); who.className = 'who'; who.textContent = SPK[p.sp] || p.sp; who.dataset.t = p.s;
+    const ts = document.createElement('span'); ts.className = 'ts'; ts.textContent = fmt(p.s, 0); ts.dataset.t = p.s;
+    d.append(who, ts);
+    p.words.forEach((w, j) => {
+      const g = gapBefore.get(w.i);
+      if (g) {
+        const z = document.createElement('span'); z.className = 'pz'; z.dataset.a = g[0]; z.dataset.b = g[1];
+        z.textContent = '⏸ ' + (g[1] - g[0]).toFixed(1) + 's'; d.append(z, ' ');
+      }
+      const s = document.createElement('span'); s.className = 'w'; s.dataset.i = w.i; s.textContent = w.t;
+      w.el = s; d.append(s, ' ');
+    });
+    frag.append(d);
+  });
+  box.append(frag);
+  updatePauseChips();
+}
+function updatePauseChips() {
+  for (const z of document.querySelectorAll('.pz')) z.style.display = (z.dataset.b - z.dataset.a >= pauseMin) ? '' : 'none';
+}
+function applyMarks() {
+  const cuts = [...edits.cuts].sort((a, b) => a.a - b.a), notes = edits.notes;
+  for (const w of W) {
+    const m = (w.s + w.e) / 2;
+    w.el.classList.toggle('cut', cuts.some(c => m >= c.a && m < c.b));
+    w.el.classList.toggle('noted', notes.some(n => n.b > n.a && m >= n.a && m < n.b));
+  }
+  for (const z of document.querySelectorAll('.pz')) {
+    const a = +z.dataset.a, b = +z.dataset.b;
+    const cut = cuts.reduce((s, c) => s + Math.max(0, Math.min(b, c.b) - Math.max(a, c.a)), 0);
+    z.classList.toggle('cut', cut > (b - a) * 0.8);
+    const left = (b - a) - cut;
+    z.textContent = '⏸ ' + (cut > 0.05 && cut <= (b - a) * 0.8 ? left.toFixed(1) + 's (was ' + (b - a).toFixed(1) + ')' : (b - a).toFixed(1) + 's');
+  }
+  document.querySelectorAll('.nmark').forEach(n => n.remove());
+  for (const n of notes) {
+    let i = wordAt(n.a + 0.001); if (i < 0) i = 0;
+    // place the marker before the first word at/after the note start
+    while (i < W.length && W[i].e <= n.a) i++;
+    const w = W[Math.min(i, W.length - 1)];
+    const mk = document.createElement('span'); mk.className = 'nmark'; mk.textContent = '✎';
+    mk.title = n.text || '(empty note)'; mk.dataset.id = n.id;
+    w.el.before(mk);
+  }
+}
+
+/* ---------- edits ---------- */
+function snapshot() { undoStack.push(JSON.stringify(edits)); if (undoStack.length > 300) undoStack.shift(); redoStack = []; }
+// a colour for each speaker, in the order meta.json lists them; a speaker called SFX, Music or Sound is shown as effects
+const ORDER = [];
+function spkClass(sp) {
+  if (/^(sfx|music|sound)/i.test(SPK[sp] || sp)) return 'fx';
+  if (!ORDER.includes(sp)) ORDER.push(sp);
+  return 's' + ((Object.keys(SPK).includes(sp) ? Object.keys(SPK).indexOf(sp) : ORDER.indexOf(sp)) % 5);
+}
+function changed() { applyMarks(); renderEdits(); save(); draw(true); }
+function addCut(a, b, why) {
+  if (b - a < 0.02) return;
+  snapshot();
+  let A = a, B = b, text = [why || textBetween(a, b)];
+  edits.cuts = edits.cuts.filter(c => {
+    if (c.b < A - 0.01 || c.a > B + 0.01) return true;
+    A = Math.min(A, c.a); B = Math.max(B, c.b); return false;
+  });
+  const c = { id: uid(), a: +A.toFixed(3), b: +B.toFixed(3), text: why ? why : textBetween(A, B) };
+  edits.cuts.push(c); edits.cuts.sort((x, y) => x.a - y.a); activeId = c.id; changed();
+}
+function restore(a, b) {
+  snapshot();
+  const out = [];
+  for (const c of edits.cuts) {
+    if (c.b <= a || c.a >= b) { out.push(c); continue; }
+    if (c.a < a - 0.02) out.push({ ...c, id: uid(), b: +a.toFixed(3), text: textBetween(c.a, a) });
+    if (c.b > b + 0.02) out.push({ ...c, id: uid(), a: +b.toFixed(3), text: textBetween(b, c.b) });
+  }
+  edits.cuts = out; changed();
+}
+function addNote(a, b) {
+  snapshot();
+  const n = { id: uid(), a: +a.toFixed(3), b: +b.toFixed(3), quote: b > a ? textBetween(a, b) : '', text: '' };
+  edits.notes.push(n); edits.notes.sort((x, y) => x.a - y.a); activeId = n.id; changed();
+  if (sel) setSel(sel.a, sel.b, undefined, undefined, n.id);
+  const ta = document.querySelector(`.ed[data-id="${n.id}"] textarea`); if (ta) { ta.focus(); ta.scrollIntoView({ block: 'nearest' }); }
+}
+function removeEdit(id) {
+  snapshot();
+  edits.cuts = edits.cuts.filter(c => c.id !== id); edits.notes = edits.notes.filter(n => n.id !== id); changed();
+}
+function textBetween(a, b) {
+  return W.filter(w => (w.s + w.e) / 2 >= a && (w.s + w.e) / 2 < b).sort((x, y) => x.s - y.s)
+    .map(w => (w.sp === 'X' ? '[' + w.t + ']' : w.t)).join(' ').slice(0, 400);
+}
+function undo() { if (!undoStack.length) return; redoStack.push(JSON.stringify(edits)); const rev = edits.rev; edits = JSON.parse(undoStack.pop()); edits.rev = rev; changed(); }
+function redo() { if (!redoStack.length) return; undoStack.push(JSON.stringify(edits)); const rev = edits.rev; edits = JSON.parse(redoStack.pop()); edits.rev = rev; changed(); }
+
+let saveTimer = null, stale = false;
+function save() {
+  $('status').textContent = 'Saving…'; clearTimeout(saveTimer);
+  saveTimer = setTimeout(async () => {
+    try {
+      edits.updated = new Date().toISOString(); edits.duration = DUR;
+      if (stale) return;
+      const r = await fetch('api/edits', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(edits) });
+      if (r.status === 409) { stale = true; $('status').innerHTML = '<b style="color:var(--cut)">Edited in another tab: reload this page before editing here</b>'; return; }
+      if (r.ok) edits.rev = (await r.json()).rev;
+      $('status').textContent = r.ok ? 'Saved ' + new Date().toLocaleTimeString() : 'Save failed';
+    } catch (e) { $('status').textContent = 'Save failed: is server.py running?'; }
+  }, 500);
+}
+
+function renderEdits() {
+  const box = $('edits'); box.innerHTML = '';
+  const all = [...edits.cuts.map(c => ({ ...c, k: 'cut' })), ...edits.notes.map(n => ({ ...n, k: 'note' }))].sort((x, y) => x.a - y.a);
+  if (!all.length) box.innerHTML = '<div class="small" style="padding:8px">No edits yet.</div>';
+  for (const e of all) {
+    const d = document.createElement('div'); d.className = 'ed ' + (e.k === 'cut' ? 'cutk' : 'note') + (e.id === activeId ? ' active' : '');
+    d.dataset.id = e.id;
+    const dur = e.b - e.a;
+    d.innerHTML = `<div class="row"><span class="kind">${e.k === 'cut' ? 'CUT' : 'NOTE'}</span>
+      <span class="t" title="Jump here">${fmt(e.a)}${dur > 0 ? ' · ' + dur.toFixed(1) + ' s' : ''}</span><span class="sp"></span>
+      <button data-act="play" title="${e.k === 'note' ? 'Play this passage' : 'Play from just before, to hear the join'}">▶</button><button data-act="del" title="${e.k === 'cut' ? 'Restore (un-cut)' : 'Delete note'}">✕</button></div>`;
+    const q = document.createElement('div'); q.className = 'q'; q.textContent = e.k === 'cut' ? (e.text || '(no words: silence or sound)') : (e.quote ? '“' + e.quote + '”' : 'at the playhead');
+    d.append(q);
+    if (e.k === 'note') {
+      const ta = document.createElement('textarea'); ta.placeholder = 'What to do here (e.g. louder, add a sound effect, cut this tangent…)';
+      ta.value = e.text || '';
+      ta.addEventListener('input', () => { const n = edits.notes.find(n => n.id === e.id); n.text = ta.value; save(); });
+      ta.addEventListener('blur', () => applyMarks());
+      d.append(ta);
+    }
+    d.addEventListener('click', ev => {
+      const act = ev.target.dataset.act;
+      if (act === 'del') { removeEdit(e.id); return; }
+      activeId = e.id; document.querySelectorAll('.ed').forEach(x => x.classList.toggle('active', x.dataset.id === e.id));
+      if (ev.target.tagName === 'TEXTAREA') return;
+      setSel(e.a, Math.max(e.b, e.a), undefined, undefined, e.id);
+      if (act === 'play') { if (e.k === 'note' && e.b > e.a) playSel(); else if (e.k === 'note') { seek(e.a); audio.play(); } else audition(); }
+      else seek(e.a, true);
+    });
+    box.append(d);
+  }
+  const kept = DUR - cutTotal();
+  $('stats').innerHTML = `<b>${edits.cuts.length}</b> cuts (${fmt(cutTotal(), 0)} removed) · <b>${edits.notes.length}</b> notes<br>
+    Length ${fmt(DUR, 0)} → <b>${fmt(kept, 0)}</b>`;
+  $('undo').disabled = !undoStack.length; $('redo').disabled = !redoStack.length;
+}
+
+/* ---------- selection ---------- */
+function setSel(a, b, w0, w1, editId) {
+  sel = (a == null) ? null : { a: Math.min(a, b), b: Math.max(a, b), w0, w1, editId };
+  if (!sel) stopAt = null;
+  const t = $('seltools');
+  if (!sel) { t.classList.remove('on'); draw(true); return; }
+  t.classList.add('on');
+  const isPause = sel.w0 == null && pauseIn(sel);
+  $('bshort').style.display = isPause ? '' : 'none';
+  const ed = sel.editId && (edits.cuts.find(c => c.id === sel.editId) ? 'cut' : edits.notes.find(n => n.id === sel.editId) ? 'note' : null);
+  if (!ed) sel.editId = undefined;
+  $('selinfo').textContent = (ed ? 'Editing this ' + ed + ': ' : '') + fmt(sel.a, 2) + '–' + fmt(sel.b, 2) + ' (' + (sel.b - sel.a).toFixed(2) + ' s) · drag the edges to adjust';
+  const overlapsCut = edits.cuts.some(c => c.a < sel.b && c.b > sel.a);
+  $('brestore').style.display = overlapsCut ? '' : 'none';
+  // keep the selection in view
+  if (sel.a < view.t0 || sel.b > view.t0 + view.span) {
+    if (sel.b - sel.a > view.span * 0.8) view.span = Math.min(600, (sel.b - sel.a) * 1.4);
+    view.t0 = Math.max(0, (sel.a + sel.b) / 2 - view.span / 2);
+  }
+  draw(true);
+}
+function pauseIn(s) { return s.b - s.a >= 0.35 && !W.some(w => w.s < s.b - 0.05 && w.e > s.a + 0.05); }
+$('transcript').addEventListener('mouseup', ev => {
+  const s = window.getSelection();
+  if (s.isCollapsed) return;
+  const r = s.getRangeAt(0);
+  const spans = [...$('transcript').querySelectorAll('.w')].filter(el => r.intersectsNode(el));
+  if (!spans.length) return;
+  // order by position in the text; take the time range they cover
+  const idx = spans.map(el => +el.dataset.i);
+  const ws = idx.map(i => W[i]);
+  const ids = new Set(idx);
+  const a0 = Math.min(...ws.map(w => w.s)), b0 = Math.max(...ws.map(w => w.e));
+  selFromSet(ids, a0, b0);
+});
+function selFromSet(ids, a0, b0) {
+  let prevE = 0, nextS = DUR;
+  for (const w of W) { if (ids.has(w.i)) continue; if (w.e <= a0 + 0.02 && w.e > prevE) prevE = w.e; if (w.s >= b0 - 0.02 && w.s < nextS) nextS = w.s; }
+  const a = Math.max(prevE, a0 - Math.min(0.06, Math.max(0, a0 - prevE) / 2));
+  const b = Math.min(nextS, b0 + 0.6 * Math.min(Math.max(0, nextS - b0), 1.5));
+  const idx = [...ids];
+  setSel(a, Math.max(b, a + 0.05), Math.min(...idx), Math.max(...idx));
+}
+$('transcript').addEventListener('click', ev => {
+  if (!window.getSelection().isCollapsed) return;
+  const t = ev.target;
+  if (t.classList.contains('w')) { const w = W[+t.dataset.i]; setSel(null); seek(w.s - 0.05, true); }
+  else if (t.classList.contains('pz')) { setSel(+t.dataset.a, +t.dataset.b); seek(+t.dataset.a - 1.5, false); }
+  else if (t.classList.contains('nmark')) { const n = edits.notes.find(n => n.id === t.dataset.id); activeId = n.id; renderEdits();
+    document.querySelector(`.ed[data-id="${n.id}"]`)?.scrollIntoView({ block: 'nearest' }); setSel(n.a, n.b, undefined, undefined, n.id); seek(n.a, true); }
+  else if (t.dataset.t) { setSel(null); seek(+t.dataset.t, true); }
+});
+
+/* ---------- actions ---------- */
+function doCut() { if (sel) { addCut(sel.a, sel.b); setSel(null); window.getSelection().removeAllRanges(); } }
+function doShort() {
+  if (!sel) return;
+  const keep = 0.3, mid = (sel.a + sel.b) / 2, len = sel.b - sel.a;
+  if (len > keep + 0.05) addCut(mid - (len - keep) / 2, mid + (len - keep) / 2, 'pause ' + len.toFixed(1) + ' s → ' + keep + ' s');
+  setSel(null);
+}
+function doNote() {
+  if (sel) addNote(sel.a, sel.b); else addNote(audio.currentTime, audio.currentTime);
+  window.getSelection().removeAllRanges();
+}
+function doRestore() { if (sel) { restore(sel.a, sel.b); setSel(null); } }
+let stopAt = null;
+function playSel() { if (!sel) return; seek(sel.a, false); stopAt = sel.b > sel.a ? sel.b : null; audio.play(); }
+setInterval(() => {   // precise stop at the end of a played selection (screen redraws can be slow)
+  if (stopAt != null && !audio.paused && audio.currentTime >= stopAt - 0.012) { audio.pause(); audio.currentTime = stopAt; stopAt = null; }
+}, 10);
+function audition() { stopAt = null; const t = sel ? sel.a : audio.currentTime; seek(t - 3, false); audio.play(); }
+$('bcut').onclick = doCut; $('bshort').onclick = doShort; $('bnote').onclick = doNote; $('brestore').onclick = doRestore;
+$('bplaysel').onclick = audition; $('bplay').onclick = playSel; $('undo').onclick = undo; $('redo').onclick = redo;
+
+/* ---------- transport ---------- */
+function seek(t, center) {
+  t = Math.max(0, Math.min(DUR - 0.01, t)); audio.currentTime = t;
+  if (t < view.t0 || t > view.t0 + view.span) view.t0 = Math.max(0, t - view.span * 0.3);
+  followWord(true); draw(true);
+}
+$('play').onclick = () => { stopAt = null; audio.paused ? audio.play() : audio.pause(); };
+audio.addEventListener('play', () => $('play').textContent = '❚❚ Pause');
+audio.addEventListener('pause', () => $('play').textContent = '▶ Play');
+$('rate').onchange = () => audio.playbackRate = +$('rate').value;
+$('pz').oninput = () => { pauseMin = +$('pz').value; $('pzv').textContent = pauseMin.toFixed(1) + ' s'; updatePauseChips(); };
+$('sil').oninput = () => { silDb = +$('sil').value; $('silv').textContent = '−' + Math.abs(silDb) + ' dB'; draw(true); };
+
+document.addEventListener('keydown', ev => {
+  if (ev.target.tagName === 'TEXTAREA' || ev.target.tagName === 'INPUT' || ev.target.tagName === 'SELECT') {
+    if (ev.key === 'Escape') ev.target.blur();
+    return;
+  }
+  const k = ev.key.toLowerCase();
+  if (ev.key === ' ') { ev.preventDefault(); $('play').click(); }
+  else if ((ev.ctrlKey || ev.metaKey) && k === 'z') { ev.preventDefault(); ev.shiftKey ? redo() : undo(); }
+  else if ((ev.ctrlKey || ev.metaKey) && k === 'y') { ev.preventDefault(); redo(); }
+  else if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
+  else if (ev.key === 'Delete' || ev.key === 'Backspace') { ev.preventDefault(); doCut(); }
+  else if (k === 'n') { ev.preventDefault(); doNote(); }
+  else if (k === 'r') doRestore();
+  else if (k === 's') { if (sel && pauseIn(sel)) doShort(); }
+  else if (k === 'a') audition();
+  else if (ev.key === 'Enter') { ev.preventDefault(); playSel(); }
+  else if (k === 'p') { $('skip').checked = !$('skip').checked; }
+  else if (ev.key === 'ArrowLeft') { ev.preventDefault(); seek(audio.currentTime - 3); }
+  else if (ev.key === 'ArrowRight') { ev.preventDefault(); seek(audio.currentTime + 3); }
+  else if (ev.key === 'Escape') { setSel(null); window.getSelection().removeAllRanges(); }
+});
+
+/* ---------- canvases ---------- */
+const ov = $('overview'), zc = $('zoom');
+let ovImg = null, dpr = 1;
+function resize() {
+  dpr = window.devicePixelRatio || 1;
+  for (const c of [ov, zc]) { c.width = Math.round(c.clientWidth * dpr); c.height = Math.round(c.clientHeight * dpr); }
+  ovImg = null; draw(true);
+}
+window.addEventListener('resize', resize);
+function frameRange(t0, t1) { return [Math.max(0, Math.floor(t0 * FPS)), Math.min(PK.length / 2, Math.ceil(t1 * FPS))]; }
+function drawWave(ctx, x0, w, h, y0, t0, t1, withSilence) {
+  const n = Math.round(w), spp = (t1 - t0) / n, silB = dbToByte(silDb);
+  const wave = css('--wave'), rmsC = css('--wave-rms'), silC = css('--silence');
+  const mid = y0 + h / 2;
+  for (let x = 0; x < n; x++) {
+    const [f0, f1] = frameRange(t0 + x * spp, t0 + (x + 1) * spp);
+    let p = 0, r = 0, sum = 0, cnt = 0;
+    for (let f = f0; f < Math.max(f1, f0 + 1); f++) { if (PK[2 * f] > p) p = PK[2 * f]; if (PK[2 * f + 1] > r) r = PK[2 * f + 1]; sum += PK[2 * f + 1]; cnt++; }
+    if (!withSilence && cnt) r = Math.max(0, (sum / cnt - 110) / 145 * 255);   // overview: average level, stretched
+    if (withSilence && r < silB && f0 < PK.length / 2) { ctx.fillStyle = silC; ctx.fillRect(x0 + x, y0, 1, h); }
+    if (!withSilence) p = r;   // overview: loudness only, so quiet stretches stand out
+    const ph = (p / 255) ** 2 * h / 2, rh = (r / 255) ** 2 * h / 2;
+    ctx.fillStyle = wave; ctx.fillRect(x0 + x, mid - ph, 1, ph * 2 || 1);
+    ctx.fillStyle = rmsC; ctx.fillRect(x0 + x, mid - rh, 1, rh * 2);
+  }
+}
+function drawOverview() {
+  const ctx = ov.getContext('2d'), w = ov.width, h = ov.height;
+  if (!ovImg) {
+    ctx.fillStyle = css('--panel'); ctx.fillRect(0, 0, w, h);
+    drawWave(ctx, 0, w, h, 0, 0, DUR, false);
+    ovImg = ctx.getImageData(0, 0, w, h);
+  } else ctx.putImageData(ovImg, 0, 0);
+  const X = t => t / DUR * w;
+  ctx.fillStyle = css('--cut-bg'); for (const c of edits.cuts) ctx.fillRect(X(c.a), 0, Math.max(2, X(c.b) - X(c.a)), h);
+  ctx.fillStyle = css('--cut'); for (const c of edits.cuts) ctx.fillRect(X(c.a), h - 4 * dpr, Math.max(2, X(c.b) - X(c.a)), 4 * dpr);
+  ctx.fillStyle = css('--note'); for (const n of edits.notes) ctx.fillRect(X(n.a) - dpr, 0, 3 * dpr, 6 * dpr);
+  ctx.strokeStyle = css('--sel-line'); ctx.lineWidth = dpr; ctx.strokeRect(X(view.t0), 0.5, Math.max(3, X(view.span)), h - 1);
+  ctx.fillStyle = css('--play'); ctx.fillRect(X(audio.currentTime), 0, 2 * dpr, h);
+}
+function drawZoom() {
+  const ctx = zc.getContext('2d'), w = zc.width, h = zc.height;
+  const t0 = view.t0, t1 = view.t0 + view.span, X = t => (t - t0) / view.span * w;
+  const laneH = 22 * dpr, waveH = h - 2 * laneH - 14 * dpr;
+  ctx.fillStyle = css('--bg'); ctx.fillRect(0, 0, w, h);
+  drawWave(ctx, 0, w, waveH, 0, t0, t1, true);
+  // time ruler
+  ctx.fillStyle = css('--mute'); ctx.font = `${10 * dpr}px system-ui`;
+  const step = [0.5, 1, 2, 5, 10, 30, 60, 120, 300].find(s => s / view.span * w > 70 * dpr) || 600;
+  for (let t = Math.ceil(t0 / step) * step; t < t1; t += step) {
+    ctx.fillRect(X(t), waveH, dpr, 4 * dpr); ctx.fillText(fmt(t, step < 1 ? 1 : 0), X(t) + 3 * dpr, waveH + 11 * dpr);
+  }
+  // words in two lanes
+  const lanes = { K: 0, E: 1, X: 0 };
+  ctx.font = `${12 * dpr}px system-ui`; ctx.textBaseline = 'middle';
+  const i0 = Math.max(0, wordAt(t0) - 40);
+  for (let i = i0; i < W.length && W[i].s < t1; i++) {
+    const wd = W[i]; if (wd.e < t0) continue;
+    const y = waveH + 14 * dpr + (lanes[wd.sp] || 0) * laneH;
+    const x0 = X(wd.s), x1 = X(wd.e);
+    ctx.fillStyle = css('--spk' + wd.sp) || css('--mute'); ctx.globalAlpha = .18; ctx.fillRect(x0, y + 2 * dpr, x1 - x0, laneH - 4 * dpr);
+    ctx.globalAlpha = 1; ctx.fillStyle = css('--ink');
+    ctx.save(); ctx.beginPath(); ctx.rect(x0, y, Math.max(x1 - x0, 0), laneH); ctx.clip();
+    if (x1 - x0 > 14 * dpr) ctx.fillText(wd.t, x0 + 2 * dpr, y + laneH / 2);
+    ctx.restore();
+  }
+  ctx.fillStyle = css('--mute'); ctx.font = `${10 * dpr}px system-ui`; ctx.textBaseline = 'alphabetic';
+  // cuts
+  for (const c of edits.cuts) {
+    if (c.b < t0 || c.a > t1) continue;
+    ctx.fillStyle = css('--cut-bg'); ctx.fillRect(X(c.a), 0, X(c.b) - X(c.a), h);
+    ctx.strokeStyle = css('--cut'); ctx.lineWidth = dpr; ctx.beginPath();
+    for (let x = X(c.a) - waveH; x < X(c.b); x += 10 * dpr) { ctx.moveTo(Math.max(x, X(c.a)), Math.max(0, X(c.a) - x)); ctx.lineTo(Math.min(x + waveH, X(c.b)), Math.min(waveH, X(c.b) - x)); }
+    ctx.stroke();
+    ctx.fillStyle = css('--cut'); ctx.fillRect(X(c.a), 0, dpr, h); ctx.fillRect(X(c.b), 0, dpr, h);
+  }
+  // notes
+  for (const n of edits.notes) {
+    if (n.b < t0 - 1 || n.a > t1) continue;
+    ctx.fillStyle = css('--note-bg'); if (n.b > n.a) ctx.fillRect(X(n.a), 0, X(n.b) - X(n.a), waveH);
+    ctx.fillStyle = css('--note'); ctx.fillRect(X(n.a) - dpr, 0, 2 * dpr, h);
+    ctx.font = `${11 * dpr}px system-ui`; ctx.fillText('✎ ' + (n.text || '').slice(0, 40), X(n.a) + 4 * dpr, 12 * dpr);
+  }
+  // selection
+  if (sel) {
+    ctx.fillStyle = css('--sel'); ctx.fillRect(X(sel.a), 0, Math.max(dpr, X(sel.b) - X(sel.a)), h);
+    ctx.fillStyle = css('--sel-line'); ctx.fillRect(X(sel.a) - dpr, 0, 2 * dpr, h); ctx.fillRect(X(sel.b) - dpr, 0, 2 * dpr, h);
+    for (const x of [X(sel.a), X(sel.b)]) { ctx.fillRect(x - 4 * dpr, h / 2 - 14 * dpr, 8 * dpr, 28 * dpr); }
+  }
+  if (drag) { ctx.fillStyle = css('--sel'); ctx.fillRect(X(Math.min(drag.a, drag.b)), 0, Math.abs(X(drag.b) - X(drag.a)), h); }
+  // playhead
+  ctx.fillStyle = css('--play'); ctx.fillRect(X(audio.currentTime) - dpr / 2, 0, 2 * dpr, h);
+}
+let lastDraw = 0;
+function draw(force) { if (!PK) return; drawOverview(); drawZoom(); }
+
+/* zoom canvas interaction */
+let drag = null;
+const tAt = ev => { const r = zc.getBoundingClientRect(); return view.t0 + (ev.clientX - r.left) / r.width * view.span; };
+// edges you can grab: the selection's first, then any cut or note in view
+function edgeAt(ev) {
+  const r = zc.getBoundingClientRect(), px = ev.clientX - r.left, toX = t => (t - view.t0) / view.span * r.width;
+  const near = t => Math.abs(toX(t) - px) <= 7;
+  if (sel) { if (near(sel.a)) return { side: 'a' }; if (near(sel.b)) return { side: 'b' }; }
+  for (const e of [...edits.cuts, ...edits.notes.filter(n => n.b > n.a)]) {
+    if (near(e.a)) return { side: 'a', id: e.id };
+    if (near(e.b)) return { side: 'b', id: e.id };
+  }
+  return null;
+}
+let edge = null;
+zc.addEventListener('mousedown', ev => {
+  const g = edgeAt(ev);
+  if (g) {
+    if (g.id) { const e = edits.cuts.find(c => c.id === g.id) || edits.notes.find(n => n.id === g.id); activeId = e.id; setSel(e.a, e.b, undefined, undefined, e.id); }
+    edge = { side: g.side, moved: false }; ev.preventDefault(); return;
+  }
+  drag = { a: tAt(ev), b: tAt(ev), x: ev.clientX };
+});
+zc.addEventListener('mousemove', ev => { if (!edge && !drag) zc.classList.toggle('edge', !!edgeAt(ev)); });
+window.addEventListener('mousemove', ev => {
+  if (edge && sel) {
+    const t = Math.max(0, Math.min(DUR, tAt(ev)));
+    if (edge.side === 'a') sel.a = Math.min(t, sel.b - 0.01); else sel.b = Math.max(t, sel.a + 0.01);
+    edge.moved = true;
+    $('selinfo').textContent = fmt(sel.a, 2) + '–' + fmt(sel.b, 2) + ' (' + (sel.b - sel.a).toFixed(2) + ' s)';
+    draw(true); return;
+  }
+  if (drag) { drag.b = tAt(ev); draw(true); }
+});
+window.addEventListener('mouseup', ev => {
+  if (edge) {
+    const moved = edge.moved; edge = null;
+    if (moved && sel) {
+      if (sel.editId) {   // adjusting an existing cut or note
+        snapshot();
+        const c = edits.cuts.find(c => c.id === sel.editId), n = edits.notes.find(n => n.id === sel.editId);
+        if (c) { c.a = +sel.a.toFixed(3); c.b = +sel.b.toFixed(3); c.text = textBetween(c.a, c.b); edits.cuts.sort((x, y) => x.a - y.a); }
+        if (n) { n.a = +sel.a.toFixed(3); n.b = +sel.b.toFixed(3); n.quote = textBetween(n.a, n.b); edits.notes.sort((x, y) => x.a - y.a); }
+        changed();
+      }
+      setSel(sel.a, sel.b, undefined, undefined, sel.editId);
+    }
+    return;
+  }
+  if (!drag) return;
+  const d = drag; drag = null;
+  if (Math.abs(ev.clientX - d.x) < 4) { setSel(null); seek(d.a); }
+  else { window.getSelection().removeAllRanges(); setSel(Math.max(0, Math.min(d.a, d.b)), Math.min(DUR, Math.max(d.a, d.b))); }
+});
+zc.addEventListener('wheel', ev => {
+  ev.preventDefault();
+  if (ev.ctrlKey || ev.metaKey) {
+    const t = tAt(ev), f = ev.deltaY > 0 ? 1.25 : 0.8;
+    const span = Math.max(1.5, Math.min(900, view.span * f));
+    view.t0 = Math.max(0, t - (t - view.t0) * span / view.span); view.span = span;
+  } else {
+    const d = (Math.abs(ev.deltaX) > Math.abs(ev.deltaY) ? ev.deltaX : ev.deltaY) / 600 * view.span;
+    view.t0 = Math.max(0, Math.min(DUR - view.span, view.t0 + d));
+  }
+  draw(true);
+}, { passive: false });
+ov.addEventListener('mousedown', ev => {
+  const r = ov.getBoundingClientRect(); const t = (ev.clientX - r.left) / r.width * DUR;
+  view.t0 = Math.max(0, t - view.span / 2); seek(t);
+});
+
+/* ---------- playback loop ---------- */
+let curWord = -1, lastUserScroll = 0;
+$('transcript').addEventListener('wheel', () => lastUserScroll = performance.now(), { passive: true });
+function followWord(force) {
+  const t = audio.currentTime; let i = wordAt(t);
+  // prefer a word actually being spoken at t
+  for (let k = i; k >= 0 && k > i - 6; k--) if (W[k].s <= t && W[k].e >= t) { i = k; break; }
+  if (i === curWord && !force) return;
+  if (curWord >= 0 && W[curWord]) W[curWord].el.classList.remove('now');
+  curWord = i; if (i < 0) return;
+  const el = W[i].el; el.classList.add('now');
+  if ($('follow').checked && (force || performance.now() - lastUserScroll > 4000)) {
+    const box = $('transcript'), r = el.getBoundingClientRect(), br = box.getBoundingClientRect();
+    if (force || r.top < br.top + 60 || r.bottom > br.bottom - 120) box.scrollTop += r.top - br.top - br.height * 0.3;
+  }
+}
+function tick() {
+  const t = audio.currentTime;
+  if (!audio.paused) {
+    if (stopAt != null && t >= stopAt) { audio.pause(); audio.currentTime = stopAt; stopAt = null; }
+    if ($('skip').checked) { const c = inCut(t); if (c && c.b - t > 0.03) audio.currentTime = Math.min(c.b, DUR - 0.01); }
+    if (t > view.t0 + view.span * 0.85 || t < view.t0) view.t0 = Math.max(0, t - view.span * 0.15);
+    followWord(false);
+  }
+  $('time').textContent = fmt(t) + ' / ' + fmt(DUR, 0);
+  draw();
+  requestAnimationFrame(tick);
+}
+load().catch(e => { $('loading').textContent = 'Could not load the episode: ' + e; });
+</script>
+</body>
+</html>
